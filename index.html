@@ -954,6 +954,18 @@ async function publishSnapshot(){
     const mcp=window.claude&&await window.claude.use('mcp');
     if(!mcp) throw {code:'no_mcp'};
     // 일정 데이터는 더 이상 GitHub에 올리지 않아요 (승인된 사람만 Firebase에서 읽음)
+    // Claude 미리보기에서 입력한 다카마쓰 등 일정 → 공개 링크로 넘길 파일 (삿포로는 비공개라 제외)
+    if(!FB&&TRIP_ID!=='sapporo'){
+      try{
+        const site=GH_SITES.find(x=>x.trip===TRIP_ID)||GH_SITES[0];
+        const strip=a=>a.map(x=>({...x}));
+        const body=JSON.stringify({trip:TRIP_ID,ts:Date.now(),settings:{...state.settings},stops:strip(state.stops),checklist:strip(state.checklist),places:strip(state.places),expenses:strip(state.expenses)});
+        const path='sync/'+TRIP_ID+'.json'; let sha='';
+        try{ const r=await mcp.callTool('github','get_file_contents',{owner:GH.owner,repo:site.repo,path,ref:'refs/heads/'+GH.branch}); const m=JSON.stringify(r).match(/\b([0-9a-f]{40})\b/); if(m) sha=m[1]; }catch(e){}
+        const a={owner:GH.owner,repo:site.repo,path,branch:GH.branch,message:'일정 동기화 ('+TRIP.short+')',content:body}; if(sha) a.sha=sha;
+        await mcp.callTool('github','create_or_update_file',a);
+      }catch(e){ console.warn('일정 동기화 실패',e); pubErr=(pubErr?pubErr+' / ':'')+'일정 동기화: '+String(e&&(e.message||e.code)||e).slice(0,150); }
+    }
     // 페이지 파일(index.html)을 공개 주소마다 올리기
     try{
       const base=await viewerHTML(); const errs=[];
@@ -1069,6 +1081,26 @@ function watchAccess(){
     accessUnsubs.push(fb.fs.doc('trips/'+t.id+'/members/'+u.uid).onSnapshot(s=>{ fbState.access={...fbState.access,[t.id]:!!(s.exists&&s.data().status==='approved')}; fbState.accessLoaded={...(fbState.accessLoaded||{}),[t.id]:true}; applyRole(); },()=>{}));
   }
 }
+let syncImporting=false;
+async function maybeImportSync(){
+  if(!FB||!fb||!state.isOwner||TRIP_ID==='sapporo'||syncImporting) return;
+  const site=GH_SITES.find(x=>x.trip===TRIP_ID)||GH_SITES[0]; const id=TRIP_ID; syncImporting=true;
+  try{
+    const r=await fetch(`https://${GH.owner}.github.io/${site.repo}/sync/${id}.json?t=${Date.now()}`,{cache:'no-store'}); if(!r.ok) return;
+    const j=await r.json(); if(!j||j.trip!==id||TRIP_ID!==id) return;
+    await new Promise(res=>setTimeout(res,1500)); // 현재 데이터 먼저 받기
+    if(TRIP_ID!==id||!(j.ts>(Number(state.settings.syncTs)||0))) return;
+    const D=fbWrap(fb.fs); let n=0;
+    for(const c of COLLS){ for(const row of (j[c]||[])){ if(!row||!row.id) continue; const {id:rid,...body}=row; const cur=state[c].find(x=>x.id===rid);
+      if(cur&&JSON.stringify({...cur,id:undefined})===JSON.stringify({...row,id:undefined})) continue;
+      if(!cur&&c==='checklist'&&state.checklist.some(x=>x.text===row.text)) continue;
+      await D.collection(c).doc(rid).set(body); n++; } }
+    const {publicAt,...ss}=j.settings||{};
+    await D.doc('trip/settings').set({...state.settings,...ss,syncTs:j.ts});
+    toast(`Claude에서 입력한 ${TRIP.short} 내용을 반영했어요${n?' ('+n+'건)':''}`);
+  }catch(e){ console.warn('sync import',e); }
+  finally{ syncImporting=false; }
+}
 let lastReadable=null;
 function syncAccess(){
   if(!FB||!fb) return;
@@ -1078,7 +1110,7 @@ function syncAccess(){
     const ready=fbState.ownerLoaded&&fbState.pubLoaded&&(!fbState.user||(TRIP_ID==='sapporo'?fbState.memberLoaded:(fbState.accessLoaded||{})[TRIP_ID]));
     if(alt&&ready){ setTimeout(()=>switchTrip(alt.id),0); return; }
     if(lastReadable!==false){ lastReadable=false; stopSubs(); state.settings={}; state.stops=[]; state.expenses=[]; state.checklist=[]; state.places=[]; }
-  } else { const key='r'+fullAccess(); if(lastReadable!==key){ lastReadable=key; stopSubs(); if(!fullAccess()) state.expenses=[]; DB=fbWrap(fb.fs); subscribeAll(); } }
+  } else { const key='r'+fullAccess(); if(lastReadable!==key){ lastReadable=key; stopSubs(); DB=fbWrap(fb.fs); subscribeAll(); if(state.isOwner) maybeImportSync(); } }
   document.body.classList.toggle('viewonly',!fullAccess());
   if(!fullAccess()&&state.tab==='setup') state.tab='plan';
 }
@@ -1207,7 +1239,7 @@ function fbMembersCard(){
     <p class="muted" style="margin-bottom:0">승인된 사람은 일정·가계부·체크리스트를 고칠 수 있어요. 설정, 환율, 승인 관리는 관리자만 할 수 있어요.</p></div>`;
 }
 
-const APP_VER='2026.12.07-4';
+const APP_VER='2026.12.07-5';
 /* 공개 링크: 새 버전이 올라오면 자동으로 새로고침 (휴대폰 캐시 때문에 옛 화면이 보이는 문제 해결) */
 async function checkAppUpdate(){
   if(!(FB||VIEWER)||!/^https?:/.test(location.protocol)) return;
