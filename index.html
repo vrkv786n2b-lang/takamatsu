@@ -219,7 +219,7 @@ body.mapfull nav{display:none!important}
 /* ===== 여러 여행 (삿포로·다카마쓰·추가 여행) ===== */
 const TRIP_BUILTIN={
   sapporo:{id:'sapporo',name:'삿포로 여행',short:'삿포로',emoji:'❄️',region:'sapporo'},
-  takamatsu:{id:'takamatsu',name:'다카마쓰 가족여행',short:'다카마쓰',emoji:'🍜',region:'takamatsu'}
+  takamatsu:{id:'takamatsu',name:'다카마쓰 가족여행',short:'다카마쓰',emoji:'🍜',region:'takamatsu',rate:825}
 };
 function gLS(k,d){try{const v=localStorage.getItem('trip_'+k);return v?JSON.parse(v):d}catch(e){return d}}
 function sLS(k,v){try{localStorage.setItem('trip_'+k,JSON.stringify(v))}catch(e){}}
@@ -1095,7 +1095,7 @@ async function maybeImportSync(){
       if(cur&&JSON.stringify({...cur,id:undefined})===JSON.stringify({...row,id:undefined})) continue;
       if(!cur&&c==='checklist'&&state.checklist.some(x=>x.text===row.text)) continue;
       await D.collection(c).doc(rid).set(body); n++; } }
-    if(j.fx&&j.fx.rate&&(Number(j.fx.updatedAt)||0)>(Number((state.fx||{}).updatedAt)||0)){ await D.doc('admin/fx').set({...(state.fx||{}),...j.fx}); n++; }
+    if(j.fx&&j.fx.rate&&(!(state.fx||{}).rate||(Number(j.fx.updatedAt)||0)>(Number((state.fx||{}).updatedAt)||0))){ await D.doc('admin/fx').set({...(state.fx||{}),...j.fx}); n++; }
     const {publicAt,...ss}=j.settings||{};
     await D.doc('trip/settings').set({...state.settings,...ss,syncTs:j.ts});
     toast(`Claude에서 입력한 ${TRIP.short} 내용을 반영했어요${n?' ('+n+'건)':''}`);
@@ -1240,7 +1240,7 @@ function fbMembersCard(){
     <p class="muted" style="margin-bottom:0">승인된 사람은 일정·가계부·체크리스트를 고칠 수 있어요. 설정, 환율, 승인 관리는 관리자만 할 수 있어요.</p></div>`;
 }
 
-const APP_VER='2026.12.07-7';
+const APP_VER='2026.12.07-8';
 /* 공개 링크: 새 버전이 올라오면 자동으로 새로고침 (휴대폰 캐시 때문에 옛 화면이 보이는 문제 해결) */
 async function checkAppUpdate(){
   if(!(FB||VIEWER)||!/^https?:/.test(location.protocol)) return;
@@ -1286,7 +1286,7 @@ function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show')
 function hotels(){const st=state.settings;const list=Array.isArray(st.hotels)?st.hotels:[];return list.length?list:(st.hotel?[{...st.hotel,from:1,to:dayCount()}]:[])}
 function hotelsForDay(day){return hotels().filter(h=>day>=Number(h.from||1)&&day<=Number(h.to||dayCount()))}
 function members(){const m=(state.settings.members||'').split(',').map(s=>s.trim()).filter(Boolean);return m.length?m:['나']}
-function rate(){return Number(state.fx.rate)||Number(state.settings.rate)||850}
+function rate(){return Number(state.fx.rate)||Number(state.settings.rate)||Number(TRIP&&TRIP.rate)||850}
 function toKRW(amount,cur,r){return cur==='KRW'?amount:amount*(Number(r)||rate())/100}
 function toJPY(amount,cur,r){return cur==='JPY'?amount:amount*100/(Number(r)||rate())}
 function effRate(e){const o=(state.fx.exRates||{})[e.id];return Number(o)||Number(e.rate)||rate()}
