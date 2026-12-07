@@ -1,0 +1,16 @@
+{
+ "name": "다카마쓰 가족여행",
+ "short_name": "다카마쓰",
+ "start_url": "./",
+ "display": "standalone",
+ "background_color": "#f3f6fa",
+ "theme_color": "#14213d",
+ "icons": [
+  {
+   "src": "icon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any maskable"
+  }
+ ]
+}
