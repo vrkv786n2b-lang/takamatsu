@@ -861,7 +861,7 @@ let DB=null, RAW_DB=null;
 function tripDB(db){
   if(!db||TRIP_ID==='sapporo') return db;
   const id=TRIP_ID;
-  return {doc:p=>db.doc(p==='trip/settings'?'trip/'+id:p),collection:c=>db.collection(id+'_'+c)};
+  return {doc:p=>db.doc(p==='trip/settings'?'trip/'+id:(p==='admin/fx'?'admin/fx_'+id:p)),collection:c=>db.collection(id+'_'+c)};
 }
 function loadLS(k,def){try{const v=localStorage.getItem(LSP()+k);return v?JSON.parse(v):def}catch(e){return def}}
 function saveLS(k,v){try{localStorage.setItem(LSP()+k,JSON.stringify(v))}catch(e){}}
@@ -959,7 +959,7 @@ async function publishSnapshot(){
       try{
         const site=GH_SITES.find(x=>x.trip===TRIP_ID)||GH_SITES[0];
         const strip=a=>a.map(x=>({...x}));
-        const body=JSON.stringify({trip:TRIP_ID,ts:Date.now(),settings:{...state.settings},stops:strip(state.stops),checklist:strip(state.checklist),places:strip(state.places),expenses:strip(state.expenses)});
+        const body=JSON.stringify({trip:TRIP_ID,ts:Date.now(),settings:{...state.settings},stops:strip(state.stops),checklist:strip(state.checklist),places:strip(state.places),expenses:strip(state.expenses),fx:{...(state.fx||{})}});
         const path='sync/'+TRIP_ID+'.json'; let sha='';
         try{ const r=await mcp.callTool('github','get_file_contents',{owner:GH.owner,repo:site.repo,path,ref:'refs/heads/'+GH.branch}); const m=JSON.stringify(r).match(/\b([0-9a-f]{40})\b/); if(m) sha=m[1]; }catch(e){}
         const a={owner:GH.owner,repo:site.repo,path,branch:GH.branch,message:'일정 동기화 ('+TRIP.short+')',content:body}; if(sha) a.sha=sha;
@@ -1061,7 +1061,7 @@ const fbState={pub:{},pubLoaded:false,access:{},tripMember:null,tripMembers:{},u
 function loadScript(src){return new Promise((res,rej)=>{const el=document.createElement('script');el.src=src;el.onload=res;el.onerror=()=>rej(new Error('load '+src));document.head.appendChild(el)})}
 function fbWrap(fs){
   const base='trips/'+TRIP_ID;
-  const mapDoc=p=>p==='trip/settings'?base:(p==='admin/fx'?'trips/sapporo/fx/main':base+'/'+p);
+  const mapDoc=p=>p==='trip/settings'?base:(p==='admin/fx'?base+'/fx/main':base+'/'+p);
   return {doc:p=>fs.doc(mapDoc(p)),collection:c=>fs.collection(base+'/'+c)};
 }
 function fullAccess(){ return !FB||state.isOwner||fbApproved(); }
@@ -1095,10 +1095,11 @@ async function maybeImportSync(){
       if(cur&&JSON.stringify({...cur,id:undefined})===JSON.stringify({...row,id:undefined})) continue;
       if(!cur&&c==='checklist'&&state.checklist.some(x=>x.text===row.text)) continue;
       await D.collection(c).doc(rid).set(body); n++; } }
+    if(j.fx&&j.fx.rate&&(Number(j.fx.updatedAt)||0)>(Number((state.fx||{}).updatedAt)||0)){ await D.doc('admin/fx').set({...(state.fx||{}),...j.fx}); n++; }
     const {publicAt,...ss}=j.settings||{};
     await D.doc('trip/settings').set({...state.settings,...ss,syncTs:j.ts});
     toast(`Claude에서 입력한 ${TRIP.short} 내용을 반영했어요${n?' ('+n+'건)':''}`);
-  }catch(e){ console.warn('sync import',e); }
+  }catch(e){ console.warn('sync import',e); toast('Claude 내용 반영 실패: '+(e&&(e.code||e.message)||e)+(e&&/permission/i.test(e.code||e.message||'')?' · Firebase 규칙 게시를 확인해 주세요':'')); }
   finally{ syncImporting=false; }
 }
 let lastReadable=null;
@@ -1239,7 +1240,7 @@ function fbMembersCard(){
     <p class="muted" style="margin-bottom:0">승인된 사람은 일정·가계부·체크리스트를 고칠 수 있어요. 설정, 환율, 승인 관리는 관리자만 할 수 있어요.</p></div>`;
 }
 
-const APP_VER='2026.12.07-5';
+const APP_VER='2026.12.07-7';
 /* 공개 링크: 새 버전이 올라오면 자동으로 새로고침 (휴대폰 캐시 때문에 옛 화면이 보이는 문제 해결) */
 async function checkAppUpdate(){
   if(!(FB||VIEWER)||!/^https?:/.test(location.protocol)) return;
